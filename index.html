@@ -1,0 +1,469 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>赛博贵州：赤水行动 v4.0</title>
+    <style>
+        :root {
+            --neon-blue: #0ff;
+            --neon-red: #ff2a2a;
+            --neon-green: #39ff14;
+            --neon-yellow: #fcee0a;
+            --bg-color: #080808;
+            --panel-bg: rgba(10, 10, 20, 0.9);
+            --border-style: 1px solid rgba(0, 255, 255, 0.3);
+        }
+        
+        body, html {
+            margin: 0; padding: 0; width: 100%; height: 100%;
+            background-color: var(--bg-color); color: #fff;
+            font-family: 'Courier New', Consolas, monospace;
+            overflow: hidden; user-select: none;
+        }
+
+        .crt::before {
+            content: " "; display: block; position: absolute;
+            top: 0; left: 0; bottom: 0; right: 0;
+            background: linear-gradient(rgba(18, 16, 16, 0) 50%, rgba(0, 0, 0, 0.25) 50%), linear-gradient(90deg, rgba(255, 0, 0, 0.06), rgba(0, 255, 0, 0.02), rgba(0, 0, 255, 0.06));
+            z-index: 2; background-size: 100% 2px, 3px 100%; pointer-events: none;
+        }
+
+        /* 顶部状态栏与点击交互 */
+        #status-bar {
+            position: absolute; top: 0; left: 0; width: 100%; height: 50px;
+            background: rgba(0,0,0,0.8); border-bottom: var(--border-style);
+            display: flex; justify-content: space-around; align-items: center;
+            z-index: 20; font-weight: bold; font-size: 14px; text-shadow: 0 0 5px currentColor;
+        }
+        .stat { display: flex; align-items: center; gap: 5px; cursor: pointer; padding: 5px; transition: background 0.2s;}
+        .stat:hover { background: rgba(255,255,255,0.1); border-radius: 4px; }
+        .stat-bar-bg { width: 60px; height: 10px; background: #333; border: 1px solid #666; pointer-events: none;}
+        .stat-bar-fill { height: 100%; transition: width 0.3s, background-color 0.3s; }
+        
+        #stat-morale { color: var(--neon-blue); }
+        #stat-supply { color: var(--neon-green); }
+        #stat-intel { color: var(--neon-yellow); }
+
+        /* 悬浮面板 (Tooltip) */
+        .sys-tooltip {
+            position: absolute; top: 55px; background: rgba(5, 5, 15, 0.95);
+            border: 1px solid; padding: 12px; font-size: 13px; z-index: 30;
+            box-shadow: 0 0 15px currentColor; border-radius: 4px;
+            display: none; line-height: 1.5; text-shadow: none; max-width: 80%;
+        }
+        .sys-tooltip.show { display: block; animation: fadeIn 0.2s; }
+        #tooltip-morale { border-color: var(--neon-blue); color: var(--neon-blue); left: 2%; }
+        #tooltip-supply { border-color: var(--neon-green); color: var(--neon-green); left: 30%; }
+        #tooltip-intel { border-color: var(--neon-yellow); color: var(--neon-yellow); right: 2%; }
+        .intel-item { border-left: 2px solid var(--neon-yellow); padding-left: 8px; margin-bottom: 8px; color: #ddd;}
+        .intel-title { color: var(--neon-yellow); font-weight: bold; margin-bottom: 4px;}
+
+        /* 【！！！修改这里！！！】替换你的贵州地图背景链接 */
+        #map-container {
+            position: absolute; top: 50px; left: 0; width: 100%; height: calc(50% - 50px);
+            background-image: url(bg.png); 
+            background-size: cover; background-position: center;
+            border-bottom: 2px solid var(--neon-blue); overflow: hidden;
+        }
+
+        #track-svg { position: absolute; top: 0; left: 0; width: 100%; height: 100%; z-index: 1; pointer-events: none; }
+        .route-line {
+            stroke: var(--neon-yellow); stroke-width: 2.5; stroke-dasharray: 6, 6;
+            animation: dash 1.5s linear infinite; filter: drop-shadow(0 0 4px var(--neon-yellow));
+        }
+        @keyframes dash { to { stroke-dashoffset: -12; } }
+
+        .map-node {
+            position: absolute; width: 10px; height: 10px; background-color: #555;
+            border-radius: 50%; transform: translate(-50%, -50%); z-index: 2;
+            border: 2px solid #222; transition: all 0.3s;
+        }
+        .map-node.visited { background-color: var(--neon-green); box-shadow: 0 0 10px var(--neon-green); }
+        .map-node.active {
+            background-color: var(--neon-blue); box-shadow: 0 0 20px var(--neon-blue);
+            animation: pulse 1s infinite; border: 2px solid #fff; width: 14px; height: 14px;
+        }
+        .node-label {
+            position: absolute; top: 18px; left: -15px; font-size: 11px; color: #fff;
+            text-shadow: 1px 1px 3px #000, -1px -1px 3px #000; pointer-events: none; white-space: nowrap; font-weight: bold;
+        }
+
+        #ui-panel {
+            position: absolute; bottom: 0; left: 0; width: 100%; height: 50%;
+            background: var(--panel-bg); display: flex; flex-direction: column;
+            padding: 15px; box-sizing: border-box; z-index: 10;
+        }
+
+        #story-box {
+            flex: 1; font-size: 14px; line-height: 1.7; margin-bottom: 10px;
+            overflow-y: auto; text-shadow: 0 0 3px rgba(255,255,255,0.4);
+            border-left: 3px solid var(--neon-blue); padding-left: 10px;
+        }
+        .text-warning { color: var(--neon-red); text-shadow: 0 0 5px var(--neon-red); font-weight: bold;}
+        .text-success { color: var(--neon-green); text-shadow: 0 0 5px var(--neon-green); font-weight: bold;}
+        .text-sys { color: #aaa; font-size: 12px; font-style: italic;}
+        .text-te { color: #fcee0a; text-shadow: 0 0 10px #fcee0a; font-weight: bold; font-size: 18px;}
+
+        #choices-box { display: flex; flex-direction: column; gap: 8px; overflow-y: auto;}
+        .choice-btn {
+            background: rgba(0, 255, 255, 0.05); color: var(--neon-blue);
+            border: 1px solid rgba(0, 255, 255, 0.5); padding: 12px;
+            font-family: inherit; font-size: 14px; text-align: left; cursor: pointer;
+            transition: all 0.2s; display: flex; justify-content: space-between; align-items: center;
+        }
+        .choice-btn:hover { background: rgba(0, 255, 255, 0.2); box-shadow: 0 0 10px var(--neon-blue); padding-left: 20px;}
+        .choice-btn:disabled { color: #555; border-color: #333; cursor: not-allowed; background: transparent; box-shadow: none; padding-left: 12px;}
+        .choice-req { font-size: 11px; color: #ff2a2a; }
+
+        @keyframes pulse { 0% { transform: translate(-50%, -50%) scale(1); } 50% { transform: translate(-50%, -50%) scale(1.3); } 100% { transform: translate(-50%, -50%) scale(1); } }
+        @keyframes fadeIn { from { opacity: 0; transform: translateY(-5px); } to { opacity: 1; transform: translateY(0); } }
+        .glitch-anim { animation: glitch 0.3s cubic-bezier(.25, .46, .45, .94) both infinite; }
+        @keyframes glitch { 0% { transform: translate(0) } 20% { transform: translate(-4px, 4px) } 40% { transform: translate(-4px, -4px) } 60% { transform: translate(4px, 4px) } 80% { transform: translate(4px, -4px) } 100% { transform: translate(0) } }
+    </style>
+</head>
+<body class="crt">
+
+    <div id="status-bar">
+        <div class="stat" id="stat-morale" onclick="toggleTooltip('tooltip-morale')">
+            <span>军心</span>
+            <div class="stat-bar-bg"><div class="stat-bar-fill" id="bar-morale" style="width: 100%; background: var(--neon-blue);"></div></div>
+        </div>
+        <div class="stat" id="stat-supply" onclick="toggleTooltip('tooltip-supply')">
+            <span>物资</span>
+            <div class="stat-bar-bg"><div class="stat-bar-fill" id="bar-supply" style="width: 100%; background: var(--neon-green);"></div></div>
+        </div>
+        <div class="stat" id="stat-intel" onclick="toggleTooltip('tooltip-intel')">
+            <span>情报: <span id="text-intel-count">0</span></span>
+        </div>
+    </div>
+
+    <div id="tooltip-morale" class="sys-tooltip"></div>
+    <div id="tooltip-supply" class="sys-tooltip"></div>
+    <div id="tooltip-intel" class="sys-tooltip"></div>
+
+    <div id="map-container">
+        <svg id="track-svg"></svg>
+        <div id="loc-tucheng" class="map-node" style="left: 35%; top: 35%;"><div class="node-label">土城</div></div>
+        <div id="loc-zhaxi" class="map-node" style="left: 15%; top: 55%;"><div class="node-label">扎西</div></div>
+        <div id="loc-loushan" class="map-node" style="left: 55%; top: 40%;"><div class="node-label">娄山关</div></div>
+        <div id="loc-zunyi" class="map-node" style="left: 65%; top: 55%;"><div class="node-label">遵义</div></div>
+        <div id="loc-gouba" class="map-node" style="left: 58%; top: 65%;"><div class="node-label">苟坝</div></div>
+        <div id="loc-maotai" class="map-node" style="left: 45%; top: 30%;"><div class="node-label">茅台镇</div></div>
+        <div id="loc-guiyang" class="map-node" style="left: 70%; top: 85%;"><div class="node-label">贵阳</div></div>
+        <div id="loc-wujiang" class="map-node" style="left: 85%; top: 70%;"><div class="node-label">乌江</div></div>
+    </div>
+
+    <div id="ui-panel">
+        <div id="story-box"></div>
+        <div id="choices-box"></div>
+    </div>
+
+    <script>
+        // 游戏核心状态
+        let state = {
+            morale: 80, supply: 80, 
+            intelList: [], // 存储具体情报对象 {id: 1, title: '', content: ''}
+            history: [], loopCount: 0 
+        };
+
+        const coords = {
+            "loc-tucheng": {x: 35, y: 35}, "loc-zhaxi": {x: 15, y: 55},
+            "loc-loushan": {x: 55, y: 40}, "loc-zunyi": {x: 65, y: 55},
+            "loc-gouba": {x: 58, y: 65}, "loc-maotai": {x: 45, y: 30},
+            "loc-guiyang": {x: 70, y: 85}, "loc-wujiang": {x: 85, y: 70}
+        };
+
+        // 剧本字典 (史诗扩充版)
+        const storyData = {
+            "start": {
+                loc: "loc-tucheng",
+                text: "【节点：土城青杠坡 - 1935年初】\n细雨夹杂着硝烟味。青杠坡战役陷入僵局，川军郭勋祺的“模范师”凭借装备优势，像铁桶一样合围了上来。红军阵地前沿伤亡极大，朱德总司令亲自上前线指挥，但弹药已经见底。\n<span class='text-sys'>[系统提示：注意观察顶部HUD，点击图标可查看明细。生死攸关，请下达作战指令！]</span>",
+                choices: [
+                    { text: "【硬刚】集中所有火力，誓死击溃川军！", req: { supply: 30 }, effect: { morale: -40, supply: -50, addIntel: "tucheng_fail" }, next: "fail_tucheng" },
+                    { text: "【机动】保存实力，迅速脱离战斗西渡赤水。", effect: { morale: -10, supply: -10 }, next: "node_zhaxi" }
+                ]
+            },
+            "fail_tucheng": {
+                loc: "loc-tucheng",
+                text: "<span class='text-warning'>【结局一：血染青杠坡】</span>\n强行的阵地战耗尽了最后一颗子弹。部队被打散，你在突围的死人堆里，意外摸到了一名川军军官身上的皮包，里面是一份残缺的密码本 <span class='text-success'>[获得重要情报]</span>。\n但这已无法挽回败局。天空下起了冰冷的雨，你的意识逐渐模糊。\n<span class='text-sys'>系统评价：毛主席说过，打不赢就走。切忌头铁！</span>",
+                choices: [ { text: "重启时间线 (保留已获情报)", next: "restart" } ]
+            },
+            "node_zhaxi": {
+                loc: "loc-zhaxi",
+                text: "【节点：扎西 - 一渡赤水】\n成功跳出包围圈！二月的川南极其寒冷，战士们穿着单衣，啃着生红薯。虽然活下来了，但川军、滇军各路兵马正向扎西缩紧。部队面临极其严重的思想动摇，物资见底。",
+                choices: [
+                    { text: "召开扎西会议，重组建制统一思想！", effect: { morale: 50, supply: -20 }, next: "node_zhaxi_meet" },
+                    { text: "分散部队，没收土豪劣绅的粮仓！", effect: { morale: -20, supply: 50 }, next: "node_zhaxi_meet" },
+                    { text: "原地修筑防御工事，死守不退！", effect: { morale: -30, supply: -30 }, next: "fail_zhaxi" }
+                ]
+            },
+            "fail_zhaxi": {
+                loc: "loc-zhaxi",
+                text: "<span class='text-warning'>【结局二：画地为牢】</span>\n在扎西固守，正中敌人下怀。刘湘的重炮部队抵达，你们在饥寒交迫中被彻底绞杀。\n<span class='text-sys'>系统评价：游击战的精髓在于“走”，停下来就是活靶子！</span>",
+                choices: [ { text: "重启时间线", next: "restart" } ]
+            },
+            "node_zhaxi_meet": {
+                loc: "loc-zhaxi",
+                text: "休整完毕。根据侦察，敌人以为红军要北渡长江，已经在四川的叙永、古蔺布下了天罗地网，长江边上更是机枪林立。",
+                choices: [
+                    { text: "将错就错，强行冲破长江防线！", req: { morale: 40 }, effect: { morale: -50, supply: -40 }, next: "fail_river" },
+                    { text: "杀个回马枪！二渡赤水，直取桐梓！", effect: { supply: -10 }, next: "node_loushan" }
+                ]
+            },
+            "fail_river": {
+                loc: "loc-zhaxi",
+                text: "<span class='text-warning'>【结局三：长江天险】</span>\n滚滚长江东逝水。没有船只，全靠泅渡的战士在敌人的重机枪扫射下，染红了江面。\n<span class='text-sys'>系统评价：不要往敌人给你布好的口袋里钻！</span>",
+                choices: [ { text: "重启时间线", next: "restart" } ]
+            },
+            "node_loushan": {
+                loc: "loc-loushan",
+                text: "【节点：娄山关】\n“雄关漫道真如铁，而今迈步从头越。”\n狂风呼啸，马蹄声碎。贵州军阀王家烈的“双枪将”（步枪加烟枪）占据着娄山关天险，居高临下。夺取这里，是重返遵义的唯一通道！",
+                choices: [
+                    { text: "彭德怀亲自督战，吹冲锋号正面强攻！", req: { morale: 60 }, effect: { morale: -20, supply: -20 }, next: "node_zunyi" },
+                    { text: "山势太险，试图在风雨中寻找小路包抄", effect: { supply: -40 }, next: "fail_loushan" }
+                ]
+            },
+            "fail_loushan": {
+                loc: "loc-loushan",
+                text: "<span class='text-warning'>【结局四：战机延误】</span>\n在险恶的喀斯特大山里绕路，耗尽了最后一口干粮。等你们下山时，薛岳的中央军已经和王家烈汇合，你们被包了饺子。\n<span class='text-sys'>系统评价：狭路相逢勇者胜，该拼命时绝不能犹豫！</span>",
+                choices: [ { text: "重启时间线", next: "restart" } ]
+            },
+            "node_zunyi": {
+                loc: "loc-zunyi",
+                text: "【节点：遵义大捷 - 二渡赤水】\n神级微操！五天内连下桐梓、娄山关、遵义，击溃敌军两个师！\n打开王家烈的仓库，里面堆满了白面、盐巴和弹药；更关键的是，缴获了一部完好的大功率电台和军用地图！<span class='text-success'>[物资大幅回血，获得战略情报]</span>。老蒋气得在重庆摔了杯子。",
+                choices: [
+                    { text: "士气正旺，乘胜追击直接攻打贵阳！", effect: { morale: -50, supply: 40, addIntel: "zunyi_win" }, next: "fail_zunyi" },
+                    { text: "补给物资，前往苟坝村召开紧急会议", effect: { supply: 40, addIntel: "zunyi_win" }, next: "node_gouba" },
+                    { text: "不管情报，带着物资盲目向西撤退", effect: { morale: -30, supply: 20, addIntel: "zunyi_win" }, next: "node_maotai" }
+                ]
+            },
+            "fail_zunyi": {
+                loc: "loc-zunyi",
+                text: "<span class='text-warning'>【结局五：贪功冒进】</span>\n贵阳城防极其坚固。顿兵坚城之下，薛岳的十万大军从侧翼包抄，顺风局被你打成了死局！\n<span class='text-sys'>系统评价：不要被眼前的胜利冲昏头脑。</span>",
+                choices: [ { text: "重启时间线", next: "restart" } ]
+            },
+            "node_gouba": {
+                loc: "loc-gouba",
+                text: "【节点：苟坝村的马灯】\n深夜的苟坝村，会议室里争吵激烈。林彪发来急电，请求攻打“打鼓新场”。全场除了毛泽东，所有人都举手同意。\n但如果你仔细看刚刚破译的情报就会发现，那里是个死胡同，滇军正张网以待！\n<span class='text-sys'>[此时你的决定，将改变整个中国的命运]</span>",
+                choices: [
+                    { text: "民主表决，少数服从多数，明早发兵！", effect: { morale: -60, supply: -40 }, next: "fail_gouba" },
+                    { text: "【提着马灯的守望者】深夜独自走小路找周恩来，撤销命令！", req: { intel: 2, morale: 50 }, effect: { morale: 20 }, next: "node_maotai_true" },
+                    { text: "无视争议，放弃阵地直接跑路", effect: { morale: -40, supply: -10 }, next: "node_maotai" }
+                ]
+            },
+            "fail_gouba": {
+                loc: "loc-gouba",
+                text: "<span class='text-warning'>【结局六：真理在少数人手里】</span>\n大军开进打鼓新场，迎面撞上了蒋介石的嫡系部队和滇军主力。红军遭受毁灭性打击。\n<span class='text-sys'>系统评价：有时候，唯一的正确答案掌握在坚持真理的少数人手中。</span>",
+                choices: [ { text: "重启时间线", next: "restart" } ]
+            },
+            "node_maotai": {
+                loc: "loc-maotai",
+                text: "【节点：茅台镇 - 三渡赤水】\n没有明确的战略方向，部队跌跌撞撞来到了茅台镇。战士们用酒窖里的茅台酒擦拭伤口，但眼神中充满迷茫。",
+                choices: [
+                    { text: "不管了，强行北渡长江！", effect: { morale: -50, supply: -30 }, next: "fail_river" },
+                    { text: "在赤水河边乱转，试图寻找战机", effect: { morale: -40, supply: -50 }, next: "fail_maotai" }
+                ]
+            },
+            "fail_maotai": {
+                loc: "loc-maotai",
+                text: "<span class='text-warning'>【结局七：迷失方向】</span>\n在赤水河畔来回转圈，耗尽了最后一点物资，被追兵赶上。\n<span class='text-sys'>系统评价：没有伟大战略的战术微操，只是等死。</span>",
+                choices: [ { text: "重启时间线", next: "restart" } ]
+            },
+            "node_maotai_true": {
+                loc: "loc-maotai",
+                text: "【节点：茅台镇 - 三渡赤水】\n成功避开陷阱！毛主席在茅台镇布下一盘大棋：故意大张旗鼓地修建浮桥，大造声势要北渡长江。老蒋果然中计，几十万大军全部被调往川南！",
+                choices: [
+                    { text: "假戏真做，趁机真的渡过长江", effect: { morale: -50 }, next: "fail_river" },
+                    { text: "【神级微操】立刻隐蔽折返，四渡赤水，直逼贵阳！", effect: { supply: -20 }, next: "node_guiyang" }
+                ]
+            },
+            "node_guiyang": {
+                loc: "loc-guiyang",
+                text: "【节点：贵阳城外】\n四渡赤水后，红军神兵天降，直接兵临贵阳城下！\n此时蒋介石正坐在贵阳城内督战，身边只有一个团的兵力。他惊慌失措，大呼“救驾”，急调防守云南的滇军主力星夜赶来。",
+                choices: [
+                    { text: "抓住机会，攻进贵阳活捉老蒋！", effect: { morale: -60 }, next: "fail_zunyi" },
+                    { text: "【调虎离山】虚晃一枪，趁滇军出城，向西疾进云南！", effect: { morale: 20, supply: -10 }, next: "node_wujiang" }
+                ]
+            },
+            "node_wujiang": {
+                loc: "loc-wujiang",
+                text: "<span class='text-te'>【True Ending：红星照耀中国】</span>\n你兵锋直指贵阳，成功把滇军调出了云南。趁着云南内部空虚，部队一路向西顺利渡过乌江，并巧妙利用敌军电报获取了金沙江的渡船！\n彻底跳出了几十万敌军的包围圈！\n\n<span class='text-success'>“那是长征路上最暗的夜，你提着一盏马灯，照亮了整个中国的未来。”</span>\n——恭喜通关！你完美重现了这场教科书般的运动战！",
+                choices: [
+                    // 【！！！修改这里！！！】替换你的飞书表单链接
+                    { text: "-> 点击撰写系统改进报告 (填写飞书)", next: "https://wcn0ln62ubjp.feishu.cn/share/base/form/shrcnTri1vj4FjkiCBSfRFpsqdg" }
+                ]
+            }
+        };
+
+        // 详细情报数据库
+        const intelDatabase = {
+            "tucheng_fail": { title: "川军密码本残页", content: "在土城战死将士身旁发现。上面记录了川军郭勋祺部的电台频段和部分联络暗号，揭示了川军装备精良、合围速度极快的事实。" },
+            "zunyi_win": { title: "国民党军用地图与全套密码", content: "缴获自王家烈指挥部。这是一份极其精准的十万分之一比例尺军用地图，并附带了中央军薛岳部与滇军的联络密码本。地图上清晰标注了‘打鼓新场’其实是一个口袋阵！" }
+        };
+
+        const DOM = {
+            story: document.getElementById('story-box'), choices: document.getElementById('choices-box'),
+            svg: document.getElementById('track-svg'), barMorale: document.getElementById('bar-morale'),
+            barSupply: document.getElementById('bar-supply'), txtIntelCount: document.getElementById('text-intel-count')
+        };
+        let typeTimer = null;
+
+        // 处理情报收集
+        function grantIntel(intelId) {
+            const exists = state.intelList.find(i => i.id === intelId);
+            if (!exists) {
+                state.intelList.push({ id: intelId, ...intelDatabase[intelId] });
+                // 触发提示动画
+                const intelBtn = document.getElementById('stat-intel');
+                intelBtn.style.color = '#fff'; intelBtn.style.background = 'var(--neon-yellow)';
+                setTimeout(() => { intelBtn.style.color = ''; intelBtn.style.background = ''; }, 1000);
+            }
+        }
+
+        // HUD 面板点击交互逻辑
+        window.toggleTooltip = function(id) {
+            const el = document.getElementById(id);
+            const isShowing = el.classList.contains('show');
+            
+            // 先隐藏所有
+            document.querySelectorAll('.sys-tooltip').forEach(tooltip => tooltip.classList.remove('show'));
+            
+            if (!isShowing) {
+                // 动态装填数据
+                if (id === 'tooltip-morale') {
+                    let desc = state.morale > 60 ? "士气高昂，可执行强攻任务。" : (state.morale > 30 ? "部队疲惫，出现动摇。" : "军心涣散，濒临崩溃！");
+                    el.innerHTML = `[当前军心值]：<span style="font-size:18px; font-weight:bold;">${state.morale}/100</span><br><br>状态：${desc}`;
+                } else if (id === 'tooltip-supply') {
+                    let desc = state.supply > 60 ? "物资充足，弹药干粮齐备。" : (state.supply > 30 ? "物资紧缺，请避免大规模战斗。" : "弹尽粮绝，部队即将失去行动能力！");
+                    el.innerHTML = `[当前物资储备]：<span style="font-size:18px; font-weight:bold;">${state.supply}/100</span><br><br>状态：${desc}`;
+                } else if (id === 'tooltip-intel') {
+                    if (state.intelList.length === 0) {
+                        el.innerHTML = "系统提示：暂未收集到任何有效情报。";
+                    } else {
+                        let html = `[已解析情报文件]：共 ${state.intelList.length} 份<br><br>`;
+                        state.intelList.forEach(intel => {
+                            html += `<div class='intel-item'><div class='intel-title'>■ ${intel.title}</div><div>${intel.content}</div></div>`;
+                        });
+                        el.innerHTML = html;
+                    }
+                }
+                el.classList.add('show');
+            }
+        };
+
+        // 点击空白处关闭提示
+        document.addEventListener('click', function(e) {
+            if (!e.target.closest('.stat') && !e.target.closest('.sys-tooltip')) {
+                document.querySelectorAll('.sys-tooltip').forEach(tooltip => tooltip.classList.remove('show'));
+            }
+        });
+
+        function updateStats() {
+            state.morale = Math.max(0, Math.min(100, state.morale));
+            state.supply = Math.max(0, Math.min(100, state.supply));
+            DOM.barMorale.style.width = state.morale + '%';
+            DOM.barSupply.style.width = state.supply + '%';
+            DOM.txtIntelCount.innerText = state.intelList.length;
+            
+            DOM.barMorale.style.background = state.morale < 30 ? 'var(--neon-red)' : 'var(--neon-blue)';
+            DOM.barSupply.style.background = state.supply < 30 ? 'var(--neon-red)' : 'var(--neon-green)';
+            if(state.morale <= 0 || state.supply <= 0) return false;
+            return true;
+        }
+
+        function drawTrack(locId) {
+            if (state.history.length > 0) {
+                const prevLoc = state.history[state.history.length - 1];
+                if (prevLoc !== locId) {
+                    const p1 = coords[prevLoc], p2 = coords[locId];
+                    const line = document.createElementNS("http://www.w3.org/2000/svg", "line");
+                    line.setAttribute("x1", p1.x + "%"); line.setAttribute("y1", p1.y + "%");
+                    line.setAttribute("x2", p2.x + "%"); line.setAttribute("y2", p2.y + "%");
+                    line.setAttribute("class", "route-line");
+                    DOM.svg.appendChild(line);
+                }
+            }
+            state.history.push(locId);
+        }
+
+        function typeWriter(text) {
+            return new Promise(resolve => {
+                DOM.story.innerHTML = ''; let i = 0; let isTag = false; let tag = '';
+                clearInterval(typeTimer);
+                typeTimer = setInterval(() => {
+                    if (i < text.length) {
+                        let c = text[i];
+                        if (c === '<') isTag = true;
+                        if (isTag) { tag += c; if (c === '>') { isTag = false; DOM.story.innerHTML += tag; tag = ''; } } 
+                        else { DOM.story.innerHTML += (c === '\n' ? '<br>' : c); }
+                        i++; DOM.story.scrollTop = DOM.story.scrollHeight;
+                    } else { clearInterval(typeTimer); resolve(); }
+                }, 15);
+            });
+        }
+
+        async function handleDeath() {
+            document.body.classList.add('glitch-anim');
+            setTimeout(() => document.body.classList.remove('glitch-anim'), 800);
+            DOM.choices.innerHTML = '';
+            let reason = state.morale <= 0 ? "军心溃散，队伍散了。" : "物资耗尽，无力行军。";
+            await typeWriter(`<br><span class='text-warning'>【致命错误】${reason}</span><br>你未能改写历史。`);
+            let btn = document.createElement('button');
+            btn.className = 'choice-btn'; btn.innerText = "-> 开启第 "+(state.loopCount+2)+" 次时间线重置";
+            btn.onclick = () => renderNode("restart");
+            DOM.choices.appendChild(btn);
+        }
+
+        async function renderNode(nodeId) {
+            if (nodeId.startsWith("http")) { window.location.href = nodeId; return; }
+            if (nodeId === "restart") {
+                state.morale = 80; state.supply = 80; state.history = []; state.loopCount++;
+                DOM.svg.innerHTML = ''; document.querySelectorAll('.map-node').forEach(el => el.classList.remove('visited', 'active'));
+                // 隐藏可能开着的tooltip
+                document.querySelectorAll('.sys-tooltip').forEach(tooltip => tooltip.classList.remove('show'));
+                renderNode("start"); return;
+            }
+
+            const node = storyData[nodeId];
+            if (node.loc) {
+                document.querySelectorAll('.map-node').forEach(el => el.classList.remove('active'));
+                const mapNode = document.getElementById(node.loc);
+                mapNode.classList.add('active', 'visited'); drawTrack(node.loc);
+            }
+
+            DOM.choices.innerHTML = ''; await typeWriter(node.text);
+
+            node.choices.forEach(choice => {
+                const btn = document.createElement('button'); btn.className = 'choice-btn';
+                let canClick = true; let reqText = "";
+                
+                // 检查条件
+                if (choice.req) {
+                    if (choice.req.supply && state.supply < choice.req.supply) {canClick = false; reqText += " 物资不足";}
+                    if (choice.req.morale && state.morale < choice.req.morale) {canClick = false; reqText += " 军心不足";}
+                    if (choice.req.intel && state.intelList.length < choice.req.intel) {canClick = false; reqText += " 缺乏关键情报";}
+                    if(!canClick) reqText = ` <span class='choice-req'>[${reqText}]</span>`;
+                }
+
+                btn.innerHTML = `<span>${choice.text}</span> ${reqText}`; btn.disabled = !canClick;
+                btn.onclick = () => {
+                    if (choice.effect) {
+                        if (choice.effect.morale) state.morale += choice.effect.morale;
+                        if (choice.effect.supply) state.supply += choice.effect.supply;
+                        if (choice.effect.addIntel) grantIntel(choice.effect.addIntel);
+                    }
+                    if (choice.effect && (choice.effect.morale < 0 || choice.effect.supply < 0)) {
+                        document.body.classList.add('glitch-anim'); setTimeout(() => document.body.classList.remove('glitch-anim'), 200);
+                    }
+                    if (updateStats()) { renderNode(choice.next); } else { handleDeath(); }
+                };
+                DOM.choices.appendChild(btn);
+            });
+            updateStats();
+        }
+
+        window.onload = () => { updateStats(); renderNode("start"); };
+    </script>
+</body>
+</html>
